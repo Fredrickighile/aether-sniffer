@@ -1,201 +1,174 @@
-# AETHER-SNIFFER
+# Aether Sniffer
 
-> **AI-aware secret and Shadow AI scanner.**
-> Finds exposed credentials and unauthorized AI API usage in your codebase.
+**Find exposed secrets and unapproved AI calls in your code before it ships.**
+
+<!-- Demo video: add the link here once it is uploaded -->
 
 [![Release](https://img.shields.io/github/v/release/Fredrickighile/aether-sniffer?color=1D9E75)](https://github.com/Fredrickighile/aether-sniffer/releases)
-[![Go Version](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go)](https://go.dev)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)](https://github.com/Fredrickighile/aether-sniffer/releases)
 [![CI](https://github.com/Fredrickighile/aether-sniffer/actions/workflows/aether-sniffer.yml/badge.svg)](https://github.com/Fredrickighile/aether-sniffer/actions)
 
 ---
 
-## What is Shadow AI?
+## The problem
 
-Developers send company data to AI services like ChatGPT, Claude, and Copilot, often without approval.
-That data goes to third-party servers, which can create compliance exposure under privacy laws such as
-PIPEDA (Canada) and GDPR (EU). According to IBM's Cost of a Data Breach research, breaches involving
-unsanctioned AI tools cost more on average.
+Two kinds of mistakes put company data at risk straight from a codebase:
 
-AETHER-SNIFFER looks for the footprints of this in your code: hardcoded AI provider endpoints and
-the API keys that go with them.
+1. **Hardcoded secrets.** An API key, token or database password gets committed to a repository. Anyone who can read the code, or a leaked copy of it, can use it.
+2. **Shadow AI.** A developer connects an application to an outside AI service (OpenAI, Anthropic and others) without anyone approving it. Prompts and data now leave the organization's control.
 
----
+Shadow AI is not hypothetical. IBM's 2025 Cost of a Data Breach report found that one in five organizations surveyed had a breach linked to it, and that organizations with high levels of shadow AI paid about USD 670,000 more per breach than those with little or none.
 
-## What It Does
+In Canada, organizations remain accountable under privacy law such as PIPEDA for personal information they pass to third parties, so an unreviewed call to an outside AI service can become a compliance question. Aether Sniffer does not decide compliance. It surfaces the call so a person can review it.
 
-```
-aether-sniffer scan /path/to/project
-```
-
-- **Exposed secrets**: API keys, tokens, passwords, and private keys (20 credential patterns)
-- **Shadow AI**: hardcoded endpoints for 10 AI providers (OpenAI, Anthropic, Cohere, HuggingFace, and more)
-- **Cloud auditing (experimental)**: AWS, Azure and GCP storage and IAM checks. Implemented, but not yet verified against live cloud accounts. Use read-only credentials.
-
-Results appear in an interactive terminal dashboard, as JSON for SIEMs and CI, or as a PDF report.
-
-**Limits to know about:** detection is pattern-based (regex plus entropy scoring), so it can miss secrets in unusual formats and can flag false positives. Shadow AI detection looks for hardcoded endpoint URLs, not SDK imports. The Linux and Windows installers have been tested; macOS binaries are built by the release pipeline but have not been tested yet.
+Aether Sniffer checks for both problems in one local scan, and it is built to fail loudly: if a scan cannot finish, it never reports your code as clean.
 
 ---
 
-## Quick Install
+## See it work
 
-**Linux / macOS (one command):**
+```
+$ aether-sniffer scan ./my-project
 
-```bash
-curl -sSL https://raw.githubusercontent.com/Fredrickighile/aether-sniffer/main/scripts/install.sh | sh
-aether-sniffer scan .
+ CRITICAL  Exposed AWS Access Key ID
+   Location:   my-project/app.py
+   Match:      AKIA...MPLE
+   Confidence: 60%
+   Fix:        Immediately deactivate in the AWS IAM console. Check CloudTrail
+               for unauthorized activity in the last 90 days.
+
+ CRITICAL  Shadow AI: OpenAI endpoint detected
+   Location:   my-project/app.py
+   Match:      OpenAI API endpoint
+   Confidence: 90%
 ```
 
-**Windows (PowerShell, one command):**
+(Abridged. The real output is an interactive terminal view; `--output json` and `--output pdf` are also available.)
+
+---
+
+## Quick start
+
+**Windows (PowerShell):**
 
 ```powershell
 irm https://raw.githubusercontent.com/Fredrickighile/aether-sniffer/main/scripts/install.ps1 | iex
 ```
 
-Then open a new terminal and run `aether-sniffer scan .`. The installer verifies the download's SHA-256 checksum, installs to your user folder (no admin rights needed), and adds the command to your PATH.
+**Linux / macOS:**
 
-Prefer to read the script first? Download the Windows `.zip` from the [releases page](https://github.com/Fredrickighile/aether-sniffer/releases) (named `aether-sniffer_<version>_windows_amd64.zip`) and extract it yourself.
+```bash
+curl -sSL https://raw.githubusercontent.com/Fredrickighile/aether-sniffer/main/scripts/install.sh | sh
+```
 
-**Build from source (requires Go 1.26.3 or newer):**
+Open a new terminal, then:
+
+```bash
+aether-sniffer --version
+aether-sniffer scan /path/to/project
+```
+
+The Windows installer verifies the download's SHA-256 checksum and installs to your user folder (no admin rights). Tested on Windows 11 and Kali Linux (amd64). macOS binaries are built by the release pipeline but have not been tested.
+
+**Build from source** (Go 1.26.3 or newer):
 
 ```bash
 git clone https://github.com/Fredrickighile/aether-sniffer.git
-cd aether-sniffer
-go build -o aether-sniffer .
-./aether-sniffer scan .
+cd aether-sniffer && go build -o aether-sniffer .
 ```
 
 ---
 
-## Usage
+## Use it in CI
 
-### Scan a local codebase
+The exit code is the contract:
 
-```bash
-# Interactive terminal dashboard (default)
-aether-sniffer scan /path/to/project
-
-# JSON output for SIEMs and CI
-aether-sniffer scan /path/to/project --output json
-
-# PDF report
-aether-sniffer scan /path/to/project --output pdf
-```
-
-### Exit codes (for CI/CD)
-
-| Code | Meaning                                                                       |
-| ---- | ----------------------------------------------------------------------------- |
-| 0    | Scan completed, no CRITICAL findings                                          |
-| 1    | At least one CRITICAL finding                                                 |
-| 2    | Scan did not complete (timeout or scanner error). Results are not trustworthy |
-
-### Sync results to the web dashboard (optional)
-
-```bash
-aether-sniffer login
-aether-sniffer scan /path/to/project --sync
-```
-
-### Audit cloud infrastructure (experimental)
-
-```bash
-aether-sniffer cloud --provider aws --region ca-central-1
-aether-sniffer cloud --provider azure --subscription YOUR_SUBSCRIPTION_ID
-aether-sniffer cloud --provider gcp --project YOUR_PROJECT_ID
-```
-
-### CI/CD pipeline integration
+| Code | Meaning |
+| ---- | ------- |
+| 0 | Scan completed, no CRITICAL findings |
+| 1 | At least one CRITICAL finding |
+| 2 | Scan did not complete (timeout or scanner error). Results are not trustworthy |
 
 ```yaml
-name: AETHER-SNIFFER Security Scan
+name: Aether Sniffer
 on: [push, pull_request]
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install AETHER-SNIFFER
+      - name: Install
         run: curl -sSL https://raw.githubusercontent.com/Fredrickighile/aether-sniffer/main/scripts/install.sh | sh
       - name: Scan
         run: aether-sniffer scan . --output json
 ```
 
-The step fails on exit code 1 (critical findings) or 2 (incomplete scan).
+The step fails on exit code 1 or 2. To stop a merge, mark the check as required in your branch protection rules.
+
+The default scan timeout is 30 seconds (maximum 5 minutes). For large projects: `AETHER_TIMEOUT=2m aether-sniffer scan .`
 
 ---
 
-## Secret Types Detected
+## How it works
 
-| Category        | Types                                                                         |
-| --------------- | ----------------------------------------------------------------------------- |
-| AI / LLM        | OpenAI, Anthropic, Cohere, HuggingFace                                        |
-| Cloud           | AWS Access Key ID and Secret, Google API Key, Azure Storage connection string |
-| Version Control | GitHub personal, OAuth and Actions tokens                                     |
-| Payments        | Stripe live secret and publishable keys                                       |
-| Communication   | Slack bot tokens and webhooks, Twilio auth tokens                             |
-| Database        | PostgreSQL, MySQL, MongoDB, Redis connection strings                          |
-| Auth            | JWT secrets, Bearer tokens, private key headers (RSA/EC/SSH/DSA)              |
+```
+aether-sniffer scan <path>
+        |
+        v
+ orchestrator  (one shared timeout and rate limiter)
+   |-- secrets scanner ----> regex patterns -> entropy filter -> redaction
+   '-- Shadow AI scanner --> AI-provider endpoint patterns
+        |
+        v
+ one result per scanner (findings + error status)
+        |-- a scanner failed, timed out or never ran -> "incomplete": exit 2, no sync
+        |-- any CRITICAL finding                       -> exit 1
+        '-- otherwise                                  -> exit 0
+```
 
-## Shadow AI Providers Detected
+**Design decisions**
 
-`OpenAI` `Anthropic` `Google Vertex AI / Gemini` `Cohere` `HuggingFace` `Mistral` `Together AI` `Replicate` `LiteLLM Proxy` `Ollama`
+- **Local first.** Scanning runs on your machine. Source code is never uploaded.
+- **Redaction.** Secrets are never stored in full. Only the first and last four characters are shown (`AKIA...MPLE`), enough to find and rotate the key.
+- **Fail closed.** Early versions treated a timed-out scan as a pass. Now any timeout, scanner error or missing scanner result exits with code 2, and incomplete results are never synced as "complete".
+- **Entropy filtering, and its limit.** Shannon entropy removes low-randomness matches. It is applied to the whole match, including fixed prefixes, so it is a weak filter for structured keys. AWS's documented example key still scores 60% confidence.
+- **Concurrency.** The two scanners run in parallel under one timeout and one rate limiter. Each scanner walks the file tree sequentially.
 
 ---
 
-## Security Design
+## Optional dashboard
 
-- **Scanning runs locally.** Your source code is never uploaded.
-- **Sync is opt-in.** Only if you use `--sync`, finding metadata is sent to the dashboard: file paths, titles, descriptions, severity, and redacted match previews.
-- **Redacted matches.** Secrets are never stored in full. Matches show only the first and last four characters, for example `AKIA...MPLE`.
-- **Report files are written with mode 0600** (owner-only on Linux and macOS).
-- **Entropy scoring.** Shannon entropy filtering removes low-randomness matches to reduce false positives.
-- **Skips noise.** Lockfiles (go.sum, package-lock.json, yarn.lock), `.git`, `node_modules`, binaries and files over 5 MB are skipped.
-- **Fails safe.** A scan that times out or loses a scanner exits with code 2 and never reports "clean".
-- **Cloud checks are read-only.** They only list and read resource settings.
+```bash
+aether-sniffer login
+aether-sniffer scan /path/to/project --sync
+```
+
+Sync is opt-in. It sends finding metadata only (file paths, titles, descriptions, severity, redacted previews), never source code. API keys are stored as bcrypt hashes. The hosted dashboard runs on a free tier and can take up to a minute to wake up, so the CLI waits up to 90 seconds.
+
+---
+
+## Limitations
+
+- Detection is pattern-based (regex plus entropy). It can miss secrets in unusual formats and can raise false positives.
+- Shadow AI detection finds hardcoded endpoint URLs, not AI libraries loaded through SDK imports.
+- It scans the working tree, not git history.
+- Cloud auditing (`aether-sniffer cloud`, AWS/Azure/GCP) is implemented but experimental and untested against live accounts.
+- macOS builds are untested.
 
 ---
 
 ## Roadmap
 
-- [x] Secrets scanner (20 credential patterns)
-- [x] Shadow AI scanner (10 AI providers)
-- [x] Interactive terminal dashboard
-- [x] JSON output for SIEMs
-- [x] PDF report
-- [x] Web dashboard with API-key sync
-- [x] GoReleaser binaries for Windows, Linux and macOS
-- [x] One-command Windows installer with checksum verification
-- [ ] Verify cloud auditors against live AWS, Azure and GCP accounts
-- [ ] Detect AI SDK imports (not just endpoint URLs)
+- [ ] Detect AI SDK imports, not just endpoint URLs
+- [ ] Scan git history
+- [ ] Verify cloud auditors against live accounts
 - [ ] Checksum verification in the Linux/macOS installer
-- [ ] Test the macOS binaries
-- [ ] Scheduled scans with Slack alerts
-- [ ] YAML plugin system for custom rules
+- [ ] Test macOS binaries
 
 ---
 
-## Contributing
+## Contributing and license
 
-Pull requests are welcome.
+Pull requests are welcome. Apache 2.0, see [LICENSE](LICENSE).
 
-```bash
-git clone https://github.com/Fredrickighile/aether-sniffer.git
-cd aether-sniffer
-go mod tidy
-go build -o aether-sniffer .
-```
-
----
-
-## License
-
-Apache 2.0. See [LICENSE](LICENSE).
-
----
-
-_Built with Go, Bubble Tea and Lip Gloss._
-
-_2026 Fred Ighile, github.com/Fredrickighile/aether-sniffer_
+*Built with Go, Bubble Tea and Lip Gloss. 2026 Fred Ighile.*
